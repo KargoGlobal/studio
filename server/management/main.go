@@ -6,7 +6,9 @@
 // @description Every route except GET /config and POST /auth/logout requires the HttpOnly `goff_mgmt_session`
 // @description session cookie set by the OIDC login (GET /auth/login, outside this base path;
 // @description see docs/reference/api.md)
-// @description and answers 401 without it. Errors use the `{message, errors?}` envelope (model.APIResponse).
+// @description and answers 401 without it. The /relay-proxy routes take a company's relay proxy secret instead
+// @description (`Authorization: Bearer <secret>`), for GO Feature Flag relay proxies.
+// @description Errors use the `{message, errors?}` envelope (model.APIResponse).
 // @BasePath    /api/v1
 package main
 
@@ -104,7 +106,7 @@ func run(ctx context.Context, args []string) error {
 	srv := &http.Server{
 		Addr: addr,
 		Handler: otelhttp.NewHandler(e, "http.server",
-			otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/health" })),
+			otelhttp.WithFilter(func(r *http.Request) bool { return r.URL.Path != "/health" && r.URL.Path != "/ready" })),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -163,6 +165,7 @@ func newRouter(ctx context.Context, cfg *config.Config, log *slog.Logger, db *re
 		Onboarding: handler.NewOnboardingHandler(
 			service.NewOnboardingService(companyRepo, userRepo, auditRepo, mono)),
 		Config: handler.NewConfigHandler(*cfg),
+		Ready:  db.Pool.Ping,
 	}
 	services := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
 	return api.New(*cfg, log, handlers, services), nil
