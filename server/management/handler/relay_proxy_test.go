@@ -121,6 +121,15 @@ func TestFlagsetHandlerRelayProxy(t *testing.T) {
 		assert.Equal(t, []string{"Bearer goff_rp_x"}, file.FlagSets[0].Retrievers[0].Headers["Authorization"])
 	})
 
+	t.Run("flagsets without notifiers", func(t *testing.T) {
+		c, res := relayProxyCtx(acme.ID, "")
+		c.Request().URL.RawQuery = "notifiers=false"
+		require.NoError(t, h.RelayProxyFlagSets(c))
+		code, body := res()
+		require.Equal(t, http.StatusOK, code)
+		assert.NotContains(t, string(body), "notifiers")
+	})
+
 	tests := []struct {
 		name      string
 		call      func(h *FlagsetHandler, c *echo.Context) error

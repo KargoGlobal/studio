@@ -79,8 +79,10 @@ func (h *CompanyHandler) RevokePreviousRelayProxySecret(c *echo.Context) error {
 // @Description Authenticated with "Authorization: Bearer <relay proxy secret>", not the session.
 // @Description The body is the relay proxy configuration itself (no envelope); each flagset reads its
 // @Description flags from /relay-proxy/flagsets/{id}/flags.json on the host the request was sent to.
+// @Description Pass notifiers=false to leave the notifiers out.
 // @Tags        relay-proxy
 // @Produce     json
+// @Param       notifiers query bool false "include the flagsets' notifiers (default true)"
 // @Success     200 {object} model.RelayProxyFile
 // @Failure     401 {object} model.APIResponse "missing or unknown secret"
 // @Router      /relay-proxy/flagsets.json [get]
@@ -89,7 +91,8 @@ func (h *FlagsetHandler) RelayProxyFlagSets(c *echo.Context) error {
 	base := c.Scheme() + "://" + c.Request().Host + "/api/v1/relay-proxy/flagsets/"
 	file, err := h.svc.RelayProxyFlagSets(c.Request().Context(), middleware.MustRelayProxyCompanyID(c),
 		func(id string) string { return base + id + "/flags.json" },
-		c.Request().Header.Get(echo.HeaderAuthorization))
+		c.Request().Header.Get(echo.HeaderAuthorization),
+		c.QueryParam("notifiers") != "false")
 	if err != nil {
 		return writeServiceError(c, err, "failed to list flagsets")
 	}

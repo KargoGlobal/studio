@@ -76,9 +76,11 @@ func (s *CompanyService) CompanyIDByRelayProxySecret(ctx context.Context, secret
 // proxy configuration. Each one reads its flags back from Studio with an http
 // retriever: flagsURL gives the URL of a flagset's flags, and authorization is
 // the header the relay proxy authenticated with, so Studio never re-reads the
-// secret.
+// secret. Notifiers are left out when withNotifiers is false, so only some
+// relay proxies announce changes.
 func (s *FlagsetService) RelayProxyFlagSets(
 	ctx context.Context, companyID string, flagsURL func(flagsetID string) string, authorization string,
+	withNotifiers bool,
 ) (*model.RelayProxyFile, error) {
 	flagsets, err := s.repo.ListForRelayProxy(ctx, companyID)
 	if err != nil {
@@ -90,6 +92,10 @@ func (s *FlagsetService) RelayProxyFlagSets(
 		if len(fs.APIKeys) == 0 {
 			continue
 		}
+		var notifiers []model.RelayProxyNotifier
+		if withNotifiers {
+			notifiers = relayProxyNotifiers(fs.Notifiers)
+		}
 		file.FlagSets = append(file.FlagSets, model.RelayProxyFlagSet{
 			Name:       fs.ID,
 			APIKeys:    fs.APIKeys,
@@ -99,7 +105,7 @@ func (s *FlagsetService) RelayProxyFlagSets(
 				URL:     flagsURL(fs.ID),
 				Headers: map[string][]string{"Authorization": {authorization}},
 			}},
-			Notifiers:                   relayProxyNotifiers(fs.Notifiers),
+			Notifiers:                   notifiers,
 			EvaluationContextEnrichment: fs.EvaluationContextEnrichment,
 			RelayProxySettings:          fs.RelayProxySettings,
 		})

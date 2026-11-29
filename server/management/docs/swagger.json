@@ -2479,7 +2479,7 @@
         },
         "/relay-proxy/flagsets.json": {
             "get": {
-                "description": "Authenticated with \"Authorization: Bearer \u003crelay proxy secret\u003e\", not the session.\nThe body is the relay proxy configuration itself (no envelope); each flagset reads its\nflags from /relay-proxy/flagsets/{id}/flags.json on the host the request was sent to.",
+                "description": "Authenticated with \"Authorization: Bearer \u003crelay proxy secret\u003e\", not the session.\nThe body is the relay proxy configuration itself (no envelope); each flagset reads its\nflags from /relay-proxy/flagsets/{id}/flags.json on the host the request was sent to.\nPass notifiers=false to leave the notifiers out.",
                 "produces": [
                     "application/json"
                 ],
@@ -2487,6 +2487,14 @@
                     "relay-proxy"
                 ],
                 "summary": "Flagsets of the company, for the relay proxy's studio.url option",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "include the flagsets' notifiers (default true)",
+                        "name": "notifiers",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",

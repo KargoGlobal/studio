@@ -2459,6 +2459,12 @@ paths:
         Authenticated with "Authorization: Bearer <relay proxy secret>", not the session.
         The body is the relay proxy configuration itself (no envelope); each flagset reads its
         flags from /relay-proxy/flagsets/{id}/flags.json on the host the request was sent to.
+        Pass notifiers=false to leave the notifiers out.
+      parameters:
+      - description: include the flagsets' notifiers (default true)
+        in: query
+        name: notifiers
+        type: boolean
       produces:
       - application/json
       responses:

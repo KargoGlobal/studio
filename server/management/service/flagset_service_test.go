@@ -312,7 +312,7 @@ func TestFlagsetServiceNotifiers(t *testing.T) {
 		assert.NotContains(t, after, "top-secret", "secrets stay out of the audit log")
 		assert.NotContains(t, after, "audit.example", "URLs stay out of the audit log")
 
-		file, err := svc.RelayProxyFlagSets(ctx, team.CompanyID, func(string) string { return "" }, "")
+		file, err := svc.RelayProxyFlagSets(ctx, team.CompanyID, func(string) string { return "" }, "", true)
 		require.NoError(t, err)
 		require.Len(t, file.FlagSets, 1)
 		assert.Equal(t, []model.RelayProxyNotifier{{Kind: model.NotifierSlack, WebhookURL: "https://hooks.slack.com/x"}},

@@ -175,7 +175,7 @@ func TestFlagsetServiceRelayProxyFlagSets(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := svc.RelayProxyFlagSets(ctx, tt.companyID, flagsURL, "Bearer goff_rp_x")
+			got, err := svc.RelayProxyFlagSets(ctx, tt.companyID, flagsURL, "Bearer goff_rp_x", true)
 			assert.ErrorIs(t, err, tt.wantErr)
 			if tt.want == "" {
 				return
@@ -186,6 +186,15 @@ func TestFlagsetServiceRelayProxyFlagSets(t *testing.T) {
 			assert.NotContains(t, string(b), keyless.ID, "a flagset without API keys is left out")
 		})
 	}
+
+	t.Run("without notifiers", func(t *testing.T) {
+		got, err := svc.RelayProxyFlagSets(ctx, acme.ID, flagsURL, "Bearer goff_rp_x", false)
+		require.NoError(t, err)
+		require.Len(t, got.FlagSets, 2)
+		for _, fs := range got.FlagSets {
+			assert.Empty(t, fs.Notifiers)
+		}
+	})
 
 	testutil.SeedFlag(t, db, plain.ID, "my-flag", nil, nil)
 	flags, err := svc.RelayProxyFlags(ctx, acme.ID, plain.ID)
