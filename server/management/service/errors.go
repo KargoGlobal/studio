@@ -53,6 +53,9 @@ func writeError(err error) error {
 	if errors.Is(err, repository.ErrNotFound) || errors.Is(err, repository.ErrConflictOrNotFound) {
 		return ErrNotFound
 	}
+	if errors.Is(err, repository.ErrCompanyExists) {
+		return ErrMonoCompanyExists
+	}
 	for _, conflict := range publicConflicts {
 		if errors.Is(err, conflict) {
 			return &publicError{kind: ErrConflict, msg: conflict.Error(), cause: err}

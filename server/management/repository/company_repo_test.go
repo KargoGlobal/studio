@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -299,19 +300,40 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 	tests := []struct {
 		name    string
 		adminID string
+		mono    bool
+		// lockHeld makes another transaction hold the mono create lock, and
+		// this create give up waiting for it.
+		lockHeld bool
+		wantErr  error
 	}{
-		{"admin already in a company rolls the company back", founder.ID},
-		{"unknown admin rolls the company back", "00000000-0000-0000-0000-000000000000"},
+		{"admin already in a company rolls the company back", founder.ID, false, false,
+			repository.ErrConflictOrNotFound},
+		{"unknown admin rolls the company back", "00000000-0000-0000-0000-000000000000", false, false,
+			repository.ErrConflictOrNotFound},
+		{"mono: a second company is refused", "", true, false, repository.ErrCompanyExists},
+		{"mono: giving up on the lock rolls the company back", "", true, true, context.DeadlineExceeded},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, _, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Beta"}, tt.adminID, false)
-			assert.ErrorIs(t, err, repository.ErrConflictOrNotFound)
+			ctx := ctx
+			if tt.lockHeld {
+				tx, err := db.Pool.Begin(ctx)
+				require.NoError(t, err)
+				defer func() { _ = tx.Rollback(context.Background()) }()
+				_, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('goff-studio:mono-company', 0))`)
+				require.NoError(t, err)
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+				defer cancel()
+			}
+			_, _, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Beta"}, tt.adminID, tt.mono)
+			assert.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, 1, countCompanies(), "no company left behind")
 		})
 	}
 
-	t.Run("without an admin, users without a company join it", func(t *testing.T) {
+	t.Run("mono: without an admin, users without a company join it", func(t *testing.T) {
+		testutil.StartPostgres(t) // empties the tables: mono mode creates the first company
 		early := testutil.SeedUser(t, db, "early@acme.com", "E", false)
 		c, admin, err := repo.CreateWithAdmin(ctx, &model.CreateCompanyRequest{DisplayName: "Mono"}, "", true)
 		require.NoError(t, err)
@@ -321,9 +343,6 @@ func TestCompanyRepoCreateWithAdmin(t *testing.T) {
 		require.NotNil(t, mem, "a user who logged in before the company existed joins it")
 		assert.Equal(t, c.ID, mem.CompanyID)
 		assert.Equal(t, model.CompanyRoleMember, mem.Role)
-		founderMem, err := repo.Membership(ctx, founder.ID)
-		require.NoError(t, err)
-		assert.NotEqual(t, c.ID, founderMem.CompanyID, "a member of another company stays there")
 	})
 }
 

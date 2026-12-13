@@ -153,22 +153,43 @@ func (r *CompanyRepo) SetMember(
 		ErrConflictOrNotFound, companyID, role, userID)
 }
 
+// ErrCompanyExists is returned by CreateWithAdmin in mono company mode when a
+// company already exists.
+var ErrCompanyExists = errors.New("a company already exists")
+
 // CreateWithAdmin creates a company in one transaction and, unless adminID is
 // "", makes that user its admin, so a failed assignment leaves no empty
 // company behind. The admin must not belong to any company yet
-// (ErrConflictOrNotFound otherwise). attachUnassigned also makes every user
-// without a company a member: in mono company mode everyone belongs to the
-// single company, including those who logged in before it existed.
+// (ErrConflictOrNotFound otherwise). In mono company mode it fails with
+// ErrCompanyExists when a company exists, and makes every user without a
+// company a member: everyone belongs to the single company, including those
+// who logged in before it existed.
 func (r *CompanyRepo) CreateWithAdmin(
-	ctx context.Context, req *model.CreateCompanyRequest, adminID string, attachUnassigned bool,
+	ctx context.Context, req *model.CreateCompanyRequest, adminID string, mono bool,
 ) (*model.Company, *model.CompanyMember, error) {
 	var c model.Company
 	var admin *model.CompanyMember
-	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
+	// READ COMMITTED: the insert's mono check must see a company committed
+	// while this create waited on the lock, and the users updates below
+	// re-check company_id against concurrent commits instead of failing to
+	// serialize.
+	err := pgx.BeginTxFunc(ctx, r.db.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if mono {
+			// Serializes mono creates. The check is in the insert, a later
+			// statement, so its snapshot is taken once the lock is held.
+			_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('goff-studio:mono-company', 0))`)
+			if err != nil {
+				return err
+			}
+		}
 		err := scanCompany(tx.QueryRow(ctx,
-			`INSERT INTO companies (display_name, description, relay_proxy_url) VALUES ($1, $2, $3)
+			`INSERT INTO companies (display_name, description, relay_proxy_url)
+			 SELECT $1, $2, $3 WHERE NOT $4 OR NOT EXISTS (SELECT 1 FROM companies)
 			 RETURNING `+companyCols,
-			req.DisplayName, req.Description, req.RelayProxyURL), &c)
+			req.DisplayName, req.Description, req.RelayProxyURL, mono), &c)
+		if isNoRows(err) {
+			return ErrCompanyExists
+		}
 		if err != nil {
 			return err
 		}
@@ -187,7 +208,7 @@ func (r *CompanyRepo) CreateWithAdmin(
 			}
 			admin = &m
 		}
-		if attachUnassigned {
+		if mono {
 			_, err = tx.Exec(ctx, `UPDATE users SET company_id = $1, company_role = 'member', updated_at = NOW()
 				WHERE company_id IS NULL`, c.ID)
 		}
