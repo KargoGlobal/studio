@@ -129,6 +129,19 @@ func TestFlagServiceUpdate(t *testing.T) {
 		assert.Equal(t, 1, auditCount(t, db, model.AuditActionUpdate, model.AuditTargetFlag))
 	})
 
+	t.Run("expectedVersion refuses a stale write and allows a current one", func(t *testing.T) {
+		f := testutil.SeedFlag(t, db, fs.ID, "versioned-flag", nil, &actor.ID)
+		body := func(p string, v int) *model.UpdateFlagRequest {
+			return &model.UpdateFlagRequest{Payload: json.RawMessage(p), ExpectedVersion: &v}
+		}
+		_, err := svc.Update(ctx, actor.ID, f.ID, body(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`, 1))
+		require.NoError(t, err)
+		_, err = svc.Update(ctx, actor.ID, f.ID, body(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"off"}}`, 1))
+		require.ErrorIs(t, err, service.ErrConflict)
+		assert.Equal(t, "flag changed since expectedVersion; re-read it and retry", service.PublicMessage(err))
+		assert.Equal(t, 2, versionRowCount(t, db, f.ID), "the stale write adds no version")
+	})
+
 	updateValidation := []struct {
 		name      string
 		payload   string

@@ -145,6 +145,9 @@ func (s *FlagService) ListTeamTags(ctx context.Context, teamID string) ([]string
 // and locked inside the transaction, so concurrent saves serialize and each
 // audit entry's before is the version it actually replaced, and a save racing
 // a delete fails with ErrNotFound instead of writing to a deleted flag.
+// ErrVersionMismatch: the flag moved past the caller's expectedVersion.
+var ErrVersionMismatch = newPublicError(ErrConflict, "flag changed since expectedVersion; re-read it and retry")
+
 func (s *FlagService) Update(
 	ctx context.Context, actorID, id string, req *model.UpdateFlagRequest,
 ) (*model.Flag, error) {
@@ -168,6 +171,9 @@ func (s *FlagService) Update(
 		before, err := s.flags.GetForUpdate(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		if v := req.ExpectedVersion; v != nil && (before.CurrentVersion == nil || *before.CurrentVersion != *v) {
+			return ErrVersionMismatch
 		}
 		// A flag's type is immutable after creation (checked against the
 		// variations, before any metadata injection).

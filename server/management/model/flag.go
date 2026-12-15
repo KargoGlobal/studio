@@ -54,6 +54,8 @@ type CreateFlagRequest struct {
 type UpdateFlagRequest struct {
 	Comment string          `json:"comment,omitempty" example:"raise rollout to 50%"`
 	Payload json.RawMessage `json:"payload" swaggertype:"object" validate:"required"`
+	// ExpectedVersion, when set, makes the update answer 409 unless the flag is still at that version.
+	ExpectedVersion *int `json:"expectedVersion,omitempty" example:"3"`
 }
 
 // ParseFlagPayload unmarshals a raw flag payload into the go-feature-flag DTO so it
