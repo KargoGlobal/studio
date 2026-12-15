@@ -1673,6 +1673,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/model.APIResponse"
                         }
                     },
+                    "409": {
+                        "description": "expectedVersion is not the current version",
+                        "schema": {
+                            "$ref": "#/definitions/model.APIResponse"
+                        }
+                    },
                     "413": {
                         "description": "body larger than 256 KiB",
                         "schema": {
@@ -5159,6 +5165,11 @@ const docTemplate = `{
                 "comment": {
                     "type": "string",
                     "example": "raise rollout to 50%"
+                },
+                "expectedVersion": {
+                    "description": "ExpectedVersion, when set, makes the update answer 409 unless the flag is still at that version.",
+                    "type": "integer",
+                    "example": 3
                 },
                 "payload": {
                     "type": "object"
