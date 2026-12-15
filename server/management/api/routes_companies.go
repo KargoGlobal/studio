@@ -32,4 +32,12 @@ func registerCompanyRoutes(g *echo.Group, h Handlers, s Services) {
 	scoped.GET("/relay-proxy-secret", h.Companies.GetRelayProxySecret, admin)
 	scoped.POST("/relay-proxy-secret", h.Companies.RotateRelayProxySecret, admin)
 	scoped.DELETE("/relay-proxy-secret/previous", h.Companies.RevokePreviousRelayProxySecret, admin)
+
+	accounts := scoped.Group("/service-accounts", admin)
+	accounts.GET("", h.ServiceAccounts.List)
+	accounts.POST("", h.ServiceAccounts.Create)
+	accounts.DELETE("/:id", h.ServiceAccounts.Delete)
+	accounts.GET("/:id/tokens", h.ServiceAccounts.ListTokens)
+	accounts.POST("/:id/tokens", h.ServiceAccounts.CreateToken)
+	accounts.DELETE("/:id/tokens/:tokenId", h.ServiceAccounts.DeleteToken)
 }

@@ -23,6 +23,11 @@ func TestStartPostgresEmptiesEveryTable(t *testing.T) {
 	SeedFlag(t, db, fs.ID, "f", []byte(`{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"},"metadata":{"tags":["t"]}}`), &user.ID)
 	_, err := repository.NewFlagsetRepo(db).InsertAPIKey(ctx, fs.ID, "k", "goff_k", user.ID)
 	require.NoError(t, err)
+	accounts := repository.NewServiceAccountRepo(db)
+	sa, err := accounts.Create(ctx, company.ID, "bot", "bot@"+model.ServiceAccountEmailDomain)
+	require.NoError(t, err)
+	_, err = accounts.CreateToken(ctx, company.ID, sa.ID, "ci", []byte("hash"), "abcde", user.ID, nil)
+	require.NoError(t, err)
 	require.NoError(t, repository.NewAuditRepo(db).Record(ctx, nil, repository.AuditInput{
 		CompanyID: &company.ID, Action: model.AuditActionCreate, TargetType: model.AuditTargetCompany, TargetID: company.ID,
 	}))

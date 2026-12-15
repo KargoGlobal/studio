@@ -34,12 +34,16 @@ const (
 	AuditTargetFlagset       AuditTargetType = "flagset"
 	AuditTargetAPIKey        AuditTargetType = "api_key"
 	AuditTargetFlag          AuditTargetType = "flag"
+
+	AuditTargetServiceAccount      AuditTargetType = "service_account"
+	AuditTargetServiceAccountToken AuditTargetType = "service_account_token"
 )
 
 // auditTargetTypes is the single source of truth for valid audit target types.
 var auditTargetTypes = map[AuditTargetType]struct{}{
 	AuditTargetCompany: {}, AuditTargetCompanyMember: {}, AuditTargetTeam: {}, AuditTargetTeamMember: {},
 	AuditTargetFlagset: {}, AuditTargetAPIKey: {}, AuditTargetFlag: {},
+	AuditTargetServiceAccount: {}, AuditTargetServiceAccountToken: {},
 }
 
 func (t AuditTargetType) IsValid() bool {

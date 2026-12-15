@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/gofeatureflag/flag-management-system/server/management/config"
 	"github.com/gofeatureflag/flag-management-system/server/management/model"
@@ -31,17 +32,25 @@ func SessionCookieName(cfg config.AuthConfig) string {
 	return CookieName("goff_mgmt_session", cfg.CookieSecure, cfg.CookieDomain)
 }
 
-// RequireAuth resolves the caller from the session cookie named cookieName
-// (see SessionCookieName).
-func RequireAuth(auth *service.AuthService, cookieName string) echo.MiddlewareFunc {
+// RequireAuth resolves the caller from a service account token
+// ("Authorization: Bearer goff_sat_…") or else the session cookie named
+// cookieName (see SessionCookieName).
+func RequireAuth(
+	auth *service.AuthService, accounts *service.ServiceAccountService, cookieName string,
+) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
-			cookie, err := c.Cookie(cookieName)
-			if err != nil || cookie.Value == "" {
+			authenticate, credential := auth.Authenticate, ""
+			if token, ok := bearer(c.Request().Header.Get(echo.HeaderAuthorization)); ok {
+				authenticate, credential = accounts.Authenticate, token
+			} else if cookie, err := c.Cookie(cookieName); err == nil {
+				credential = cookie.Value
+			}
+			if credential == "" {
 				return unauth(c)
 			}
 			// ponytail: one PK lookup per request; add a short TTL cache if it shows in profiles.
-			claims, err := auth.Authenticate(c.Request().Context(), cookie.Value)
+			claims, err := authenticate(c.Request().Context(), credential)
 			if errors.Is(err, service.ErrUnauthenticated) {
 				return unauth(c)
 			}
@@ -76,6 +85,15 @@ func MustClaims(c *echo.Context) *service.Claims {
 func ClaimsFrom(c *echo.Context) *service.Claims {
 	v, _ := c.Get(ContextClaimsKey).(*service.Claims)
 	return v
+}
+
+// bearer parses an RFC 9110 Bearer credential: case-insensitive scheme, any run of spaces after it.
+func bearer(h string) (string, bool) {
+	scheme, rest, _ := strings.Cut(h, " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	return strings.TrimLeft(rest, " "), true
 }
 
 func unauth(c *echo.Context) error {

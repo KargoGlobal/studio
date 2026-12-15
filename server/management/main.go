@@ -3,10 +3,12 @@
 // @title       GO Feature Flag Management API
 // @version     0.1.0
 // @description Source-of-truth API for managing GO Feature Flag flagsets, flags, teams, and audit history.
-// @description Every route except GET /config and POST /auth/logout requires the HttpOnly `goff_mgmt_session`
-// @description session cookie set by the OIDC login (GET /auth/login, outside this base path;
-// @description see docs/reference/api.md)
-// @description and answers 401 without it. The /relay-proxy routes take a company's relay proxy secret instead
+// @description Every route except GET /config, POST /auth/logout and /relay-proxy requires either the HttpOnly
+// @description `goff_mgmt_session` cookie set by the OIDC login (GET /auth/login, outside this base path;
+// @description see docs/reference/api.md) or a service account token
+// @description (`Authorization: Bearer goff_sat_…`, see /companies/{companyId}/service-accounts),
+// @description subject to the same RBAC, and answers 401 without one.
+// @description The /relay-proxy routes take a company's relay proxy secret instead
 // @description (`Authorization: Bearer <secret>`), for GO Feature Flag relay proxies.
 // @description Errors use the `{message, errors?}` envelope (model.APIResponse).
 // @BasePath    /api/v1
@@ -152,6 +154,7 @@ func newRouter(ctx context.Context, cfg *config.Config, log *slog.Logger, db *re
 	teamSvc := service.NewTeamService(teamRepo, userRepo, companyRepo, auditRepo)
 	flagsetSvc := service.NewFlagsetService(flagsetRepo, auditRepo)
 	flagSvc := service.NewFlagService(db, flagRepo, versionRepo, flagsetRepo, auditRepo)
+	accountSvc := service.NewServiceAccountService(repository.NewServiceAccountRepo(db), auditRepo)
 
 	handlers := api.Handlers{
 		Auth:      handler.NewAuthHandler(*cfg, authSvc, userRepo, teamSvc, companySvc),
@@ -164,10 +167,14 @@ func newRouter(ctx context.Context, cfg *config.Config, log *slog.Logger, db *re
 		Audit: handler.NewAuditHandler(service.NewAuditService(auditRepo, companyRepo)),
 		Onboarding: handler.NewOnboardingHandler(
 			service.NewOnboardingService(companyRepo, userRepo, auditRepo, mono)),
-		Config: handler.NewConfigHandler(*cfg),
-		Ready:  db.Pool.Ping,
+		Config:          handler.NewConfigHandler(*cfg),
+		ServiceAccounts: handler.NewServiceAccountHandler(accountSvc),
+		Ready:           db.Pool.Ping,
 	}
-	services := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
+	services := api.Services{
+		Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc,
+		ServiceAccounts: accountSvc,
+	}
 	return api.New(*cfg, log, handlers, services), nil
 }
 

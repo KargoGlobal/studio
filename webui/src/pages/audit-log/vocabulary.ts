@@ -95,6 +95,10 @@ export const VERB: Record<string, { key: string; tone: Tone; icon: IconType }> =
   "company_member.delete": { key: "removedMember", tone: "danger", icon: UserMinusIcon },
   "team_member.update": { key: "updatedMember", tone: "accent", icon: PencilIcon },
   "company_member.update": { key: "updatedMember", tone: "accent", icon: PencilIcon },
+  "service_account.create": { key: "created", tone: "success", icon: PlusIcon },
+  "service_account.delete": { key: "deleted", tone: "danger", icon: Trash2Icon },
+  "service_account_token.create": { key: "createdKey", tone: "violet", icon: KeyRoundIcon },
+  "service_account_token.delete": { key: "deletedKey", tone: "danger", icon: KeyRoundIcon },
 };
 
 export const FALLBACK_VERB = { tone: "muted" as Tone, icon: PencilIcon };
@@ -134,7 +138,7 @@ const CATEGORY: Record<string, string> = {
 // categoryOf takes an auditKey.
 export function categoryOf(key: string): string {
   const [type, verb] = key.split(".");
-  if (type === "api_key") return "key";
+  if (type === "api_key" || type === "service_account_token") return "key";
   if (type.endsWith("_member")) return "member";
   return CATEGORY[verb] ?? "other";
 }
