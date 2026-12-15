@@ -41,7 +41,7 @@ func RequireAuth(
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			authenticate, credential := auth.Authenticate, ""
-			if token, ok := strings.CutPrefix(c.Request().Header.Get(echo.HeaderAuthorization), "Bearer "); ok {
+			if token, ok := bearer(c.Request().Header.Get(echo.HeaderAuthorization)); ok {
 				authenticate, credential = accounts.Authenticate, token
 			} else if cookie, err := c.Cookie(cookieName); err == nil {
 				credential = cookie.Value
@@ -85,6 +85,15 @@ func MustClaims(c *echo.Context) *service.Claims {
 func ClaimsFrom(c *echo.Context) *service.Claims {
 	v, _ := c.Get(ContextClaimsKey).(*service.Claims)
 	return v
+}
+
+// bearer parses an RFC 9110 Bearer credential: case-insensitive scheme, any run of spaces after it.
+func bearer(h string) (string, bool) {
+	scheme, rest, _ := strings.Cut(h, " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		return "", false
+	}
+	return strings.TrimLeft(rest, " "), true
 }
 
 func unauth(c *echo.Context) error {

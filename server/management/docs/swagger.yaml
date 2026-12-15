@@ -931,11 +931,11 @@ info:
   contact: {}
   description: |-
     Source-of-truth API for managing GO Feature Flag flagsets, flags, teams, and audit history.
-    Every route except GET /config and POST /auth/logout requires the HttpOnly `goff_mgmt_session`
-    session cookie set by the OIDC login (GET /auth/login, outside this base path;
-    see docs/reference/api.md)
-    and answers 401 without it. Service accounts send a token instead
-    (`Authorization: Bearer goff_sat_…`, see /companies/{companyId}/service-accounts).
+    Every route except GET /config, POST /auth/logout and /relay-proxy requires either the HttpOnly
+    `goff_mgmt_session` cookie set by the OIDC login (GET /auth/login, outside this base path;
+    see docs/reference/api.md) or a service account token
+    (`Authorization: Bearer goff_sat_…`, see /companies/{companyId}/service-accounts),
+    subject to the same RBAC, and answers 401 without one.
     The /relay-proxy routes take a company's relay proxy secret instead
     (`Authorization: Bearer <secret>`), for GO Feature Flag relay proxies.
     Errors use the `{message, errors?}` envelope (model.APIResponse).

@@ -5278,7 +5278,7 @@ var SwaggerInfo = &swag.Spec{
 	BasePath:         "/api/v1",
 	Schemes:          []string{},
 	Title:            "GO Feature Flag Management API",
-	Description:      "Source-of-truth API for managing GO Feature Flag flagsets, flags, teams, and audit history.\nEvery route except GET /config and POST /auth/logout requires the HttpOnly `goff_mgmt_session`\nsession cookie set by the OIDC login (GET /auth/login, outside this base path;\nsee docs/reference/api.md)\nand answers 401 without it. Service accounts send a token instead\n(`Authorization: Bearer goff_sat_…`, see /companies/{companyId}/service-accounts).\nThe /relay-proxy routes take a company's relay proxy secret instead\n(`Authorization: Bearer <secret>`), for GO Feature Flag relay proxies.\nErrors use the `{message, errors?}` envelope (model.APIResponse).",
+	Description:      "Source-of-truth API for managing GO Feature Flag flagsets, flags, teams, and audit history.\nEvery route except GET /config, POST /auth/logout and /relay-proxy requires either the HttpOnly\n`goff_mgmt_session` cookie set by the OIDC login (GET /auth/login, outside this base path;\nsee docs/reference/api.md) or a service account token\n(`Authorization: Bearer goff_sat_…`, see /companies/{companyId}/service-accounts),\nsubject to the same RBAC, and answers 401 without one.\nThe /relay-proxy routes take a company's relay proxy secret instead\n(`Authorization: Bearer <secret>`), for GO Feature Flag relay proxies.\nErrors use the `{message, errors?}` envelope (model.APIResponse).",
 	InfoInstanceName: "swagger",
 	SwaggerTemplate:  docTemplate,
 	LeftDelim:        "{{",

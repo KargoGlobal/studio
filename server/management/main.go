@@ -3,11 +3,11 @@
 // @title       GO Feature Flag Management API
 // @version     0.1.0
 // @description Source-of-truth API for managing GO Feature Flag flagsets, flags, teams, and audit history.
-// @description Every route except GET /config and POST /auth/logout requires the HttpOnly `goff_mgmt_session`
-// @description session cookie set by the OIDC login (GET /auth/login, outside this base path;
-// @description see docs/reference/api.md)
-// @description and answers 401 without it. Service accounts send a token instead
-// @description (`Authorization: Bearer goff_sat_…`, see /companies/{companyId}/service-accounts).
+// @description Every route except GET /config, POST /auth/logout and /relay-proxy requires either the HttpOnly
+// @description `goff_mgmt_session` cookie set by the OIDC login (GET /auth/login, outside this base path;
+// @description see docs/reference/api.md) or a service account token
+// @description (`Authorization: Bearer goff_sat_…`, see /companies/{companyId}/service-accounts),
+// @description subject to the same RBAC, and answers 401 without one.
 // @description The /relay-proxy routes take a company's relay proxy secret instead
 // @description (`Authorization: Bearer <secret>`), for GO Feature Flag relay proxies.
 // @description Errors use the `{message, errors?}` envelope (model.APIResponse).

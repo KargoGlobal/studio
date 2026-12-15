@@ -25,7 +25,8 @@ flagset.
 The session cookie is `__Host-goff_mgmt_session`, or `goff_mgmt_session` when
 `auth.cookieDomain` is set or cookies aren't `Secure` (see the
 [deployment guide](../deployment.md#sessions-and-cookies)). Every `/api/v1` route except
-`/config`, logout and `/relay-proxy` answers **401** without a valid session.
+`/config`, logout and `/relay-proxy` answers **401** without a valid session cookie or
+service account token (see [Service accounts](#service-accounts)).
 
 The `/api/v1/relay-proxy` routes are for GO Feature Flag relay proxies, not users: they take
 the company's relay proxy secret as `Authorization: Bearer <secret>` and answer **401**
@@ -50,7 +51,8 @@ in `@service-accounts.invalid`, so nobody can log in as it).
 
 The token (`goff_sat_...`) only appears in the create response. Only its SHA-256 is stored.
 `expiresInDays` is 0 to 365, and 0 means the token never expires. Send the token as
-`Authorization: Bearer <token>` to any `/api/v1` route. It gets the same RBAC as a person with
+`Authorization: Bearer <token>` to any `/api/v1` route that takes a session, i.e. everything
+except `/config`, logout and `/relay-proxy` (relay proxies use their own secret). It gets the same RBAC as a person with
 the same memberships, is never a super admin, and its changes are audited under the service
 account. A request carrying a `Bearer` header is checked against that header only. A bad token
 answers **401** even when a session cookie is also present.

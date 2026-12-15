@@ -151,6 +151,9 @@ func TestRequireAuthServiceAccountToken(t *testing.T) {
 		{"a bad bearer is not rescued by the cookie", session, "Bearer goff_sat_nope", http.StatusUnauthorized, ""},
 		{"not a service account token", "", "Bearer goff_rp_abc", http.StatusUnauthorized, ""},
 		{"empty bearer", "", "Bearer ", http.StatusUnauthorized, ""},
+		{"scheme-only bearer is not rescued by the cookie", session, "Bearer", http.StatusUnauthorized, ""},
+		{"lowercase scheme", session, "bearer " + tok.Token, http.StatusOK, sa.ID},
+		{"extra spaces after the scheme", "", "Bearer   " + tok.Token, http.StatusOK, sa.ID},
 		{"other scheme falls back to the cookie", session, "Basic abc", http.StatusOK, admin.ID},
 	}
 	for _, tt := range tests {
@@ -161,7 +164,11 @@ func TestRequireAuthServiceAccountToken(t *testing.T) {
 			if tt.wantUser != "" {
 				assert.Equal(t, tt.wantUser, got.UserID)
 				assert.False(t, got.IsSuperAdmin)
+				return
 			}
+			var body model.APIResponse
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, "unauthenticated", body.Message)
 		})
 	}
 }
