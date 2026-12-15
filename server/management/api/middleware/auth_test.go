@@ -43,16 +43,27 @@ func authTestService(t testing.TB, users *repository.UserRepo) *service.AuthServ
 // next ran.
 func runAuth(t testing.TB, auth *service.AuthService, cookie string) (*httptest.ResponseRecorder, *service.Claims, bool) {
 	t.Helper()
+	return runAuthWith(t, auth, nil, cookie, "")
+}
+
+// runAuthWith is runAuth with an Authorization header too ("" sends none).
+func runAuthWith(
+	t testing.TB, auth *service.AuthService, accounts *service.ServiceAccountService, cookie, authorization string,
+) (*httptest.ResponseRecorder, *service.Claims, bool) {
+	t.Helper()
 	var got *service.Claims
 	called := false
 	name := SessionCookieName(config.AuthConfig{})
-	handler := RequireAuth(auth, name)(func(c *echo.Context) error {
+	handler := RequireAuth(auth, accounts, name)(func(c *echo.Context) error {
 		called, got = true, MustClaims(c)
 		return c.NoContent(http.StatusOK)
 	})
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
 	if cookie != "" {
 		req.AddCookie(&http.Cookie{Name: name, Value: cookie})
+	}
+	if authorization != "" {
+		req.Header.Set(echo.HeaderAuthorization, authorization)
 	}
 	rec := httptest.NewRecorder()
 	require.NoError(t, handler(echo.New().NewContext(req, rec)))
@@ -114,6 +125,45 @@ func TestRequireAuth(t *testing.T) {
 		require.NotNil(t, got)
 		assert.Equal(t, u.ID, got.UserID)
 	})
+}
+
+func TestRequireAuthServiceAccountToken(t *testing.T) {
+	db := testutil.StartPostgres(t)
+	auth := authTestService(t, repository.NewUserRepo(db))
+	accounts := service.NewServiceAccountService(repository.NewServiceAccountRepo(db), repository.NewAuditRepo(db))
+	company := testutil.SeedCompany(t, db, "Acme")
+	admin := testutil.SeedUser(t, db, "admin@b.com", "A", false)
+	session, err := auth.IssueJWT(admin)
+	require.NoError(t, err)
+	sa, err := accounts.Create(t.Context(), admin.ID, company.ID, &model.CreateServiceAccountRequest{Name: "kgx"})
+	require.NoError(t, err)
+	tok, err := accounts.CreateToken(t.Context(), admin.ID, company.ID, sa.ID,
+		&model.CreateServiceAccountTokenRequest{Label: "ci"})
+	require.NoError(t, err)
+
+	tests := []struct {
+		name, cookie, authorization string
+		wantStatus                  int
+		wantUser                    string
+	}{
+		{"valid token", "", "Bearer " + tok.Token, http.StatusOK, sa.ID},
+		{"a bearer wins over the cookie", session, "Bearer " + tok.Token, http.StatusOK, sa.ID},
+		{"a bad bearer is not rescued by the cookie", session, "Bearer goff_sat_nope", http.StatusUnauthorized, ""},
+		{"not a service account token", "", "Bearer goff_rp_abc", http.StatusUnauthorized, ""},
+		{"empty bearer", "", "Bearer ", http.StatusUnauthorized, ""},
+		{"other scheme falls back to the cookie", session, "Basic abc", http.StatusOK, admin.ID},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, got, called := runAuthWith(t, auth, accounts, tt.cookie, tt.authorization)
+			assert.Equal(t, tt.wantStatus, rec.Code)
+			assert.Equal(t, tt.wantUser != "", called)
+			if tt.wantUser != "" {
+				assert.Equal(t, tt.wantUser, got.UserID)
+				assert.False(t, got.IsSuperAdmin)
+			}
+		})
+	}
 }
 
 func TestMustClaimsPanicsWithoutRequireAuth(t *testing.T) {

@@ -108,6 +108,9 @@ func (r *CompanyRepo) Delete(ctx context.Context, id string) error {
 		if err := tx.QueryRow(ctx, `SELECT id FROM companies WHERE id = $1 FOR UPDATE`, id).Scan(&id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `DELETE FROM users WHERE company_id = $1 AND is_service_account`, id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE users SET company_id = NULL, company_role = NULL, updated_at = NOW()
 			WHERE company_id = $1`, id); err != nil {
 			return err
@@ -125,7 +128,7 @@ func (r *CompanyRepo) ListMembers(ctx context.Context, companyID string) ([]mode
 	rows, err := r.db.Pool.Query(ctx, `
 		SELECT u.id, u.company_id, u.id AS user_id, u.email, u.name, u.company_role AS role, u.created_at
 		FROM users u
-		WHERE u.company_id = $1 AND u.company_role IS NOT NULL
+		WHERE u.company_id = $1 AND u.company_role IS NOT NULL AND NOT u.is_service_account
 		ORDER BY u.email`, companyID)
 	if err != nil {
 		return nil, err
@@ -144,7 +147,7 @@ func (r *CompanyRepo) SetMember(
 ) (*model.CompanyMember, model.CompanyRole, error) {
 	return r.memberWrite(ctx, `
 		UPDATE users SET company_id = $1, company_role = $2, updated_at = NOW()
-		WHERE id = $3 AND (company_id IS NULL OR company_id = $1)
+		WHERE id = $3 AND (company_id IS NULL OR company_id = $1) AND NOT is_service_account
 		RETURNING `+companyMemberCols+`, old.company_role`,
 		ErrConflictOrNotFound, companyID, role, userID)
 }
@@ -200,7 +203,7 @@ func (r *CompanyRepo) UpdateMemberRole(
 ) (*model.CompanyMember, model.CompanyRole, error) {
 	return r.memberWrite(ctx, `
 		UPDATE users SET company_role = $3, updated_at = NOW()
-		WHERE company_id = $1 AND id = $2
+		WHERE company_id = $1 AND id = $2 AND NOT is_service_account
 		RETURNING `+companyMemberCols+`, old.company_role`,
 		ErrNotFound, companyID, userID, role)
 }
@@ -236,7 +239,8 @@ func (r *CompanyRepo) RemoveMember(ctx context.Context, companyID, userID string
 	err := pgx.BeginFunc(ctx, r.db.Pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx,
 			`UPDATE users SET company_id = NULL, company_role = NULL, updated_at = NOW()
-			 WHERE company_id = $1 AND id = $2 RETURNING old.company_role`, companyID, userID).Scan(&prev)
+			 WHERE company_id = $1 AND id = $2 AND NOT is_service_account RETURNING old.company_role`,
+			companyID, userID).Scan(&prev)
 		if err != nil {
 			if isNoRows(err) {
 				return ErrNotFound

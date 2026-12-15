@@ -19,15 +19,16 @@ import (
 )
 
 type Handlers struct {
-	Auth       *handler.AuthHandler
-	Companies  *handler.CompanyHandler
-	Teams      *handler.TeamHandler
-	Flagsets   *handler.FlagsetHandler
-	Flags      *handler.FlagHandler
-	Versions   *handler.VersionHandler
-	Audit      *handler.AuditHandler
-	Onboarding *handler.OnboardingHandler
-	Config     *handler.ConfigHandler
+	Auth            *handler.AuthHandler
+	Companies       *handler.CompanyHandler
+	Teams           *handler.TeamHandler
+	Flagsets        *handler.FlagsetHandler
+	Flags           *handler.FlagHandler
+	Versions        *handler.VersionHandler
+	Audit           *handler.AuditHandler
+	Onboarding      *handler.OnboardingHandler
+	Config          *handler.ConfigHandler
+	ServiceAccounts *handler.ServiceAccountHandler
 	// Ready reports whether the server can serve traffic (the database answers).
 	Ready func(context.Context) error
 }
@@ -38,6 +39,8 @@ type Services struct {
 	Teams     *service.TeamService
 	Flagsets  *service.FlagsetService
 	Flags     *service.FlagService
+	// ServiceAccounts authenticates bearer tokens on /api/v1.
+	ServiceAccounts *service.ServiceAccountService
 }
 
 func New(cfg config.Config, log *slog.Logger, h Handlers, s Services) *echo.Echo {
@@ -134,7 +137,7 @@ func New(cfg config.Config, log *slog.Logger, h Handlers, s Services) *echo.Echo
 	relayProxy.GET("/flagsets.json", h.Flagsets.RelayProxyFlagSets)
 	relayProxy.GET("/flagsets/:id/flags.json", h.Flagsets.RelayProxyFlags)
 
-	auth := middleware.RequireAuth(s.Auth, middleware.SessionCookieName(cfg.Auth))
+	auth := middleware.RequireAuth(s.Auth, s.ServiceAccounts, middleware.SessionCookieName(cfg.Auth))
 
 	// Off by default; when on, still requires a session (it is HTML served on
 	// the origin that holds the session cookie).

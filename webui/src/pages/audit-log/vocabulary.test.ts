@@ -22,6 +22,8 @@ describe("auditKey", () => {
       "api_key.create", "api_key.delete",
       "team_member.create", "team_member.update", "team_member.delete",
       "company_member.create", "company_member.update", "company_member.delete",
+      "service_account.create", "service_account.delete",
+      "service_account_token.create", "service_account_token.delete",
     ];
     expect(keys.filter((k) => !VERB[k])).toEqual([]);
   });
@@ -47,6 +49,8 @@ describe("categoryOf", () => {
     { key: "api_key.create", want: "key" },
     { key: "team_member.create", want: "member" },
     { key: "company_member.delete", want: "member" },
+    { key: "service_account_token.delete", want: "key" },
+    { key: "service_account.create", want: "created" },
     { key: "flag.create", want: "created" },
     { key: "flag.update", want: "updated" },
     { key: "flag.delete", want: "deleted" },

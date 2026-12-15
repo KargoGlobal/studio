@@ -40,6 +40,7 @@ const (
 	outsider     = "outsider"
 	superAdmin   = "superAdmin"
 	newbie       = "newbie"
+	bot          = "bot" // service account (bearer token), editor on the team
 )
 
 const flagBody = `{"name":"f2","payload":` + testutil.DefaultFlagPayload + `}`
@@ -101,6 +102,28 @@ var routeCases = []struct {
 	{"DELETE", "/api/v1/companies/{company}/relay-proxy-secret/previous", companyAdmin, "", 204},
 	{"DELETE", "/api/v1/companies/{company}/relay-proxy-secret/previous", member, "", 403},
 	{"DELETE", "/api/v1/companies/{company}/relay-proxy-secret/previous", outsider, "", 403},
+	{"GET", "/api/v1/companies/{company}/service-accounts", companyAdmin, "", 200},
+	{"GET", "/api/v1/companies/{company}/service-accounts", member, "", 403},
+	{"GET", "/api/v1/companies/{company}/service-accounts", bot, "", 403},
+	{"POST", "/api/v1/companies/{company}/service-accounts", companyAdmin, `{"name":"ci"}`, 201},
+	{"POST", "/api/v1/companies/{company}/service-accounts", outsider, `{"name":"ci"}`, 403},
+	{"DELETE", "/api/v1/companies/{company}/service-accounts/{bot}", companyAdmin, "", 204},
+	{"DELETE", "/api/v1/companies/{company}/service-accounts/{bot}", member, "", 403},
+	{"DELETE", "/api/v1/companies/{company}/service-accounts/{viewer}", companyAdmin, "", 404},
+	{"GET", "/api/v1/companies/{company}/service-accounts/{bot}/tokens", companyAdmin, "", 200},
+	{"GET", "/api/v1/companies/{company}/service-accounts/{bot}/tokens", member, "", 403},
+	{"POST", "/api/v1/companies/{company}/service-accounts/{bot}/tokens", companyAdmin, `{"label":"x"}`, 201},
+	{"POST", "/api/v1/companies/{company}/service-accounts/{bot}/tokens", bot, `{"label":"x"}`, 403},
+	{"DELETE", "/api/v1/companies/{company}/service-accounts/{bot}/tokens/{botToken}", companyAdmin, "", 204},
+	{"DELETE", "/api/v1/companies/{company}/service-accounts/{bot}/tokens/{botToken}", member, "", 403},
+
+	// Service account tokens reach the same routes, under the same RBAC.
+	{"GET", "/api/v1/auth/me", bot, "", 200},
+	{"GET", "/api/v1/flags/{flag}", bot, "", 200},
+	{"PUT", "/api/v1/flags/{flag}", bot, `{"payload":` + testutil.DefaultFlagPayload + `}`, 200},
+	{"POST", "/api/v1/flagsets/{flagset}/flags", bot, flagBody, 201},
+	{"DELETE", "/api/v1/flagsets/{flagset}", bot, "", 403},
+	{"GET", "/api/v1/teams/{otherTeam}", bot, "", 403},
 	// Relay proxy routes take the company's secret (see TestRoutesRelayProxy), never a session.
 	{"GET", "/api/v1/relay-proxy/flagsets.json", anon, "", 401},
 	{"GET", "/api/v1/relay-proxy/flagsets.json", superAdmin, "", 401},
@@ -431,7 +454,12 @@ func routesServer(t *testing.T) (*echo.Echo, *service.AuthService) {
 		Config:     handler.NewConfigHandler(cfg),
 		Ready:      db.Pool.Ping,
 	}
-	s := api.Services{Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc}
+	accountSvc := service.NewServiceAccountService(repository.NewServiceAccountRepo(db), auditRepo)
+	h.ServiceAccounts = handler.NewServiceAccountHandler(accountSvc)
+	s := api.Services{
+		Auth: authSvc, Companies: companySvc, Teams: teamSvc, Flagsets: flagsetSvc, Flags: flagSvc,
+		ServiceAccounts: accountSvc,
+	}
 	return api.New(cfg, slog.New(slog.DiscardHandler), h, s), authSvc
 }
 
@@ -485,7 +513,22 @@ func routesSeed(t *testing.T, auth *service.AuthService) routesFixture {
 	key, err := repository.NewFlagsetRepo(db).InsertAPIKey(t.Context(), fs.ID, "k", "goff_test", f.ids[teamAdmin])
 	require.NoError(t, err)
 	f.ids["key"] = key.ID
+	f.ids["otherTeam"] = testutil.SeedTeam(t, db, other.ID, "other team").ID
+	seedBot(t, f, acme.ID, team.ID)
 	return f
+}
+
+// seedBot adds the bot actor: a service account of acme, editor on the team.
+func seedBot(t *testing.T, f routesFixture, companyID, teamID string) {
+	t.Helper()
+	accounts := service.NewServiceAccountService(repository.NewServiceAccountRepo(f.db), repository.NewAuditRepo(f.db))
+	sa, err := accounts.Create(t.Context(), f.ids[companyAdmin], companyID, &model.CreateServiceAccountRequest{Name: bot})
+	require.NoError(t, err)
+	testutil.AddTeamMember(t, f.db, teamID, sa.ID, model.RoleEditor)
+	tok, err := accounts.CreateToken(t.Context(), f.ids[companyAdmin], companyID, sa.ID,
+		&model.CreateServiceAccountTokenRequest{Label: "ci"})
+	require.NoError(t, err)
+	f.ids[bot], f.ids["botToken"], f.tokens[bot] = sa.ID, tok.ID, tok.Token
 }
 
 // req builds a request with {placeholders} resolved and the actor's session.
@@ -501,7 +544,9 @@ func (f routesFixture) req(method, path, actor, body string) *http.Request {
 	if body != "" {
 		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	}
-	if tok := f.tokens[actor]; tok != "" {
+	if tok := f.tokens[actor]; service.IsServiceAccountToken(tok) {
+		req.Header.Set(echo.HeaderAuthorization, "Bearer "+tok)
+	} else if tok != "" {
 		req.AddCookie(&http.Cookie{Name: middleware.SessionCookieName(config.AuthConfig{}), Value: tok})
 	}
 	return req
@@ -509,4 +554,52 @@ func (f routesFixture) req(method, path, actor, body string) *http.Request {
 
 func (f routesFixture) do(e *echo.Echo, method, path, actor, body string) *httptest.ResponseRecorder {
 	return platformServe(e, f.req(method, path, actor, body))
+}
+
+// A revoked token or a deleted service account stops working on the next
+// request, and the bot's flag writes are audited under its own identity.
+func TestRoutesServiceAccountLifecycle(t *testing.T) {
+	e, auth := routesServer(t)
+	f := routesSeed(t, auth)
+
+	require.Equal(t, 200, f.do(e, "PUT", "/api/v1/flags/{flag}", bot, `{"payload":`+testutil.DefaultFlagPayload+`}`).Code)
+	var actor string
+	require.NoError(t, f.db.Pool.QueryRow(t.Context(), `SELECT actor_email FROM audit_log
+		WHERE target_type = 'flag' AND actor_user_id = $1`, f.ids[bot]).Scan(&actor))
+	assert.Contains(t, actor, "@"+model.ServiceAccountEmailDomain)
+
+	rec := f.do(e, "GET", "/api/v1/companies/{company}/service-accounts/{bot}/tokens", companyAdmin, "")
+	require.Equal(t, 200, rec.Code)
+	assert.NotContains(t, rec.Body.String(), f.tokens[bot], "tokens are never listed")
+	assert.NotContains(t, rec.Body.String(), `"token"`)
+
+	require.Equal(t, 204, f.do(e, "DELETE",
+		"/api/v1/companies/{company}/service-accounts/{bot}/tokens/{botToken}", companyAdmin, "").Code)
+	assert.Equal(t, 401, f.do(e, "GET", "/api/v1/auth/me", bot, "").Code, "revoked token")
+
+	f = routesSeed(t, auth)
+	require.Equal(t, 204, f.do(e, "DELETE", "/api/v1/companies/{company}/service-accounts/{bot}", companyAdmin, "").Code)
+	assert.Equal(t, 401, f.do(e, "GET", "/api/v1/auth/me", bot, "").Code, "deleted account")
+}
+
+// A service account is managed only through its own routes: the company
+// member routes don't see it, so it can't be promoted to admin or detached.
+func TestRoutesServiceAccountIsNotACompanyMember(t *testing.T) {
+	e, auth := routesServer(t)
+	f := routesSeed(t, auth)
+	var email string
+	require.NoError(t, f.db.Pool.QueryRow(t.Context(), `SELECT email FROM users WHERE id = $1`, f.ids[bot]).Scan(&email))
+
+	rec := f.do(e, "GET", "/api/v1/companies/{company}/members", companyAdmin, "")
+	require.Equal(t, 200, rec.Code)
+	assert.NotContains(t, rec.Body.String(), email)
+	assert.Equal(t, 404, f.do(e, "PATCH", "/api/v1/companies/{company}/members/{bot}", companyAdmin, `{"role":"admin"}`).Code)
+	assert.Equal(t, 404, f.do(e, "DELETE", "/api/v1/companies/{company}/members/{bot}", companyAdmin, "").Code)
+	assert.Equal(t, 404, f.do(e, "POST", "/api/v1/companies/{otherCompany}/members", outsider,
+		`{"email":"`+email+`","role":"member"}`).Code)
+
+	require.Equal(t, 204, f.do(e, "DELETE", "/api/v1/companies/{company}", superAdmin, "").Code)
+	var n int
+	require.NoError(t, f.db.Pool.QueryRow(t.Context(), `SELECT COUNT(*) FROM users WHERE is_service_account`).Scan(&n))
+	assert.Zero(t, n, "deleting the company deletes its service accounts")
 }

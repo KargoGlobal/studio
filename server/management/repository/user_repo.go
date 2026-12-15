@@ -117,7 +117,7 @@ func (r *UserRepo) upsertFromOIDC(ctx context.Context, in OIDCLogin) (*model.Use
 		    is_super_admin = EXCLUDED.is_super_admin,
 		    last_login_at = NOW(),
 		    updated_at = NOW()
-		WHERE users.oidc_sub IS NULL OR users.oidc_sub = EXCLUDED.oidc_sub
+		WHERE (users.oidc_sub IS NULL OR users.oidc_sub = EXCLUDED.oidc_sub) AND NOT users.is_service_account
 		RETURNING ` + userCols
 	row = r.db.Pool.QueryRow(ctx, q, in.Email, in.Name, in.AvatarURL, in.Sub, in.SuperAdmin)
 	if err := scanUser(row, &u); err != nil {

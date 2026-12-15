@@ -9,9 +9,10 @@ The API lives under `/api/v1`. A few routes sit outside it: `GET /health`, `GET 
 
 ## Authentication
 
-The API uses an `HttpOnly` session cookie set by an OpenID Connect login. There are no API
-tokens for the management API (relay-proxy API keys are a separate thing, managed per
-flagset).
+People use the API through an `HttpOnly` session cookie set by an OpenID Connect login.
+Scripts and other services use a service account token instead (see
+[Service accounts](#service-accounts)). Relay-proxy API keys are a separate thing, managed per
+flagset.
 
 | Route | |
 |---|---|
@@ -30,6 +31,32 @@ The `/api/v1/relay-proxy` routes are for GO Feature Flag relay proxies, not user
 the company's relay proxy secret as `Authorization: Bearer <secret>` and answer **401**
 without it. Their bodies are the relay proxy files themselves, without the envelope below
 (see the [deployment guide](../deployment.md#connecting-relay-proxies)).
+
+### Service accounts
+
+A service account is a company member for machines. A company admin creates it, adds it to
+teams like any member, and mints tokens for it:
+
+| Route | |
+|---|---|
+| `GET, POST /api/v1/companies/{companyId}/service-accounts` | List or create (`{"name": "kgx"}`) the company's service accounts. |
+| `DELETE /api/v1/companies/{companyId}/service-accounts/{id}` | Delete one, with its tokens and team memberships. |
+| `GET, POST /api/v1/companies/{companyId}/service-accounts/{id}/tokens` | List or create (`{"label": "prod", "expiresInDays": 90}`) its tokens. |
+| `DELETE /api/v1/companies/{companyId}/service-accounts/{id}/tokens/{tokenId}` | Revoke a token. The next request with it gets **401**. |
+
+Every route above needs the company admin role. To give the account access, add it to a team
+with `POST /api/v1/teams/{teamId}/members` and the `email` the create call returned (it ends
+in `@service-accounts.invalid`, so nobody can log in as it).
+
+The token (`goff_sat_...`) only appears in the create response. Only its SHA-256 is stored.
+`expiresInDays` is 0 to 365, and 0 means the token never expires. Send the token as
+`Authorization: Bearer <token>` to any `/api/v1` route. It gets the same RBAC as a person with
+the same memberships, is never a super admin, and its changes are audited under the service
+account. A request carrying a `Bearer` header is checked against that header only. A bad token
+answers **401** even when a session cookie is also present.
+
+A service account always stays a plain company member. The company member routes don't
+list it and can't change it.
 
 Login and callback are rate limited to 5 requests per second per client IP (**429**). No auth
 response is cacheable.
