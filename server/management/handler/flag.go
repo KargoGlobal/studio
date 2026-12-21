@@ -299,6 +299,7 @@ func (h *FlagHandler) Evaluate(c *echo.Context) error {
 // @Failure  401  {object} model.APIResponse "no valid session"
 // @Failure  403  {object} model.APIResponse
 // @Failure  404  {object} model.APIResponse
+// @Failure  409  {object} model.APIResponse "expectedVersion is not the current version"
 // @Failure  413  {object} model.APIResponse "body larger than 256 KiB"
 // @Router   /flags/{id} [put]
 func (h *FlagHandler) Update(c *echo.Context) error {
