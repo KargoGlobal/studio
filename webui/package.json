@@ -41,7 +41,7 @@
     "dayjs": "^1.10.7",
     "i18next": "^26.2.0",
     "i18next-browser-languagedetector": "^8.2.1",
-    "js-yaml": "^4.1.1",
+    "js-yaml": "^4.3.2",
     "lucide-react": "^0.487.0",
     "next-themes": "^0.4.6",
     "postcss": "^8.5.3",
